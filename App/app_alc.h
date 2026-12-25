@@ -62,9 +62,9 @@ typedef struct {
     float    g_cal;
     float    g_level;
     float    g_fast;
-    int32_t  fast_clamp_q15;
-    int32_t  swr_clamp_q15;
-    int32_t  gain_q15;
+    float    fast_clamp;
+    float    swr_clamp;
+    float    gain;
     float    level;
     float    iq_pow_pk;
     float    iq_pow_avg;
