@@ -22,6 +22,8 @@ COMP_SRCS    = test_compressor.c ../App/SDR/sdr_compressor.c \
                $(CMSIS)/Source/FilteringFunctions/arm_biquad_cascade_df1_f32.c \
                $(CMSIS)/Source/FilteringFunctions/arm_biquad_cascade_df1_init_f32.c
 BINS = test_nvram test_hm_key test_pca9535 test_cobs test_compressor test_limiter test_tx_latch
+STATE_SRCS   = test_radio_state.c ../App/app_radio_state.c
+BINS += test_radio_state
 LIMITER_SRCS = test_limiter.c ../App/SDR/sdr_limiter.c
 LIMITER_HARNESS_SRCS = limiter_harness.c ../App/SDR/sdr_limiter.c
 
@@ -71,6 +73,11 @@ test_cobs: $(COBS_SRCS)
 test_tx_latch: $(TX_LATCH_SRCS)
 	$(CC) $(CFLAGS) -I../App -o $@ $(TX_LATCH_SRCS)
 
+test_radio_state: $(STATE_SRCS)
+	$(CC) $(CFLAGS) -Wno-ignored-qualifiers -D_DEFAULT_SOURCE -D__GNUC_PYTHON__ -DBSP_LOG_MAX_LEVEL=0 \
+	    -Istubs_comp -I../App -I../App/SDR $(INCLUDES) -I$(CMSIS)/Include -I$(CMSIS)/PrivateInclude \
+	    -o $@ $(STATE_SRCS) -lm
+
 # stubs_comp: empty IRQ guards. -D__GNUC_PYTHON__ makes CMSIS's arm_math.h build on the host.
 test_compressor: $(COMP_SRCS)
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -D__GNUC_PYTHON__ -DBSP_LOG_MAX_LEVEL=0 -Istubs_comp -I../App -I../App/SDR \
@@ -99,6 +106,7 @@ run: $(BINS)
 	./test_hm_key
 	./test_pca9535
 	./test_cobs
+	./test_radio_state
 	./test_compressor
 	./test_limiter
 	./test_tx_latch
