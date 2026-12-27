@@ -15,7 +15,10 @@ COMP_SRCS    = test_compressor.c ../App/SDR/sdr_compressor.c
 CMSIS        = ../Middlewares/Third_Party/ARM_CMSIS
 BINS = test_nvram test_hm_key test_pca9535 test_cobs test_compressor
 CODEC_SRCS   = test_codec.c ../Devices/drv_codec.c
-BINS += test_codec
+AGC_SRCS     = test_agc.c ../App/SDR/sdr_agc.c \
+               $(CMSIS)/Source/SupportFunctions/arm_copy_f32.c \
+               $(CMSIS)/Source/BasicMathFunctions/arm_scale_f32.c
+BINS += test_codec test_agc
 
 .PHONY: all run clean
 
@@ -39,6 +42,13 @@ test_codec: $(CODEC_SRCS) $(wildcard stubs_codec/*.h) ../Devices/drv_codec.h
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -DBSP_LOG_MAX_LEVEL=0 -DBSP_PROF_ENABLE=0 -Istubs_codec \
 	    $(INCLUDES) -o $@ $(CODEC_SRCS) -lm
 
+# stubs_comp and __GNUC_PYTHON__ as for test_compressor below.
+# -Wno-ignored-qualifiers: sdr_spectrum.h returns a const bool.
+test_agc: $(AGC_SRCS)
+	$(CC) $(CFLAGS) -Wno-ignored-qualifiers -D_DEFAULT_SOURCE -D__GNUC_PYTHON__ -DBSP_LOG_MAX_LEVEL=0 \
+	    -Istubs_comp -I../App -I../App/SDR $(INCLUDES) -I$(CMSIS)/Include -I$(CMSIS)/PrivateInclude \
+	    -o $@ $(AGC_SRCS) -lm
+
 # stubs_comp: empty IRQ guards. -D__GNUC_PYTHON__ makes CMSIS's arm_math.h build on the host.
 test_compressor: $(COMP_SRCS)
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -D__GNUC_PYTHON__ -DBSP_LOG_MAX_LEVEL=0 -Istubs_comp -I../App -I../App/SDR \
@@ -50,6 +60,7 @@ run: $(BINS)
 	./test_pca9535
 	./test_cobs
 	./test_codec
+	./test_agc
 	./test_compressor
 
 clean:
