@@ -52,6 +52,9 @@
 #define APP_ALC_LAYER_EXT        5u
 #define APP_ALC_LAYER_LEVEL      6u
 
+/* Fast limiter headroom over the setpoint, in percent of setpoint power. */
+#define APP_ALC_FAST_LIMIT_PERCENT 105u
+
 /* SWR-scan carrier setpoint. This is the ALC target, not a calibrated watt:
  * the tune branch holds forward power near it while the GUI sweeps the VFO. */
 #define APP_ALC_SWR_SCAN_POWER_W 1.0f
