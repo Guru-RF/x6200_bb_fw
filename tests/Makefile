@@ -12,12 +12,14 @@ CC      ?= gcc
 CFLAGS  ?= -std=c11 -Wall -Wextra -Werror -O2
 INCLUDES = -I../Devices -I../Platform -Istubs
 
+CMSIS        = ../Middlewares/Third_Party/ARM_CMSIS
 NVRAM_SRCS   = test_nvram.c ../Devices/drv_nvram.c ../Devices/drv_eeprom.c
 HM_KEY_SRCS  = test_hm_key.c ../Devices/drv_hm_key_decode.c
 PCA9535_SRCS = test_pca9535.c ../Devices/drv_pca9535.c
 COBS_SRCS    = test_cobs.c ../App/app_cobs.c
-COMP_SRCS    = test_compressor.c ../App/SDR/sdr_compressor.c
-CMSIS        = ../Middlewares/Third_Party/ARM_CMSIS
+COMP_SRCS    = test_compressor.c ../App/SDR/sdr_compressor.c \
+               $(CMSIS)/Source/FilteringFunctions/arm_biquad_cascade_df1_f32.c \
+               $(CMSIS)/Source/FilteringFunctions/arm_biquad_cascade_df1_init_f32.c
 BINS = test_nvram test_hm_key test_pca9535 test_cobs test_compressor
 
 # SSB transmit chain: the real TX DSP and ALC sources and the CMSIS-DSP kernels
@@ -33,6 +35,7 @@ TX_SRCS   = tx_chain_harness.c \
             ../App/SDR/sdr_resample.c ../App/SDR/sdr_iir.c ../App/SDR/sdr_iir_decim.c \
             ../App/SDR/sdr_halfband_decim.c ../App/SDR/sdr_compressor.c \
             ../App/SDR/sdr_soft_clipper.c ../App/SDR/sdr_audio_resample.c \
+            ../App/SDR/sdr_audio_eq.c \
             $(CMSIS)/Source/FilteringFunctions/arm_fir_f32.c \
             $(CMSIS)/Source/FilteringFunctions/arm_fir_init_f32.c \
             $(CMSIS)/Source/FilteringFunctions/arm_biquad_cascade_df1_f32.c \
