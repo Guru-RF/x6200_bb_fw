@@ -17,10 +17,11 @@ NVRAM_SRCS   = test_nvram.c ../Devices/drv_nvram.c ../Devices/drv_eeprom.c
 HM_KEY_SRCS  = test_hm_key.c ../Devices/drv_hm_key_decode.c
 PCA9535_SRCS = test_pca9535.c ../Devices/drv_pca9535.c
 COBS_SRCS    = test_cobs.c ../App/app_cobs.c
+TX_LATCH_SRCS = test_tx_latch.c ../App/app_tx_latch.c
 COMP_SRCS    = test_compressor.c ../App/SDR/sdr_compressor.c \
                $(CMSIS)/Source/FilteringFunctions/arm_biquad_cascade_df1_f32.c \
                $(CMSIS)/Source/FilteringFunctions/arm_biquad_cascade_df1_init_f32.c
-BINS = test_nvram test_hm_key test_pca9535 test_cobs test_compressor
+BINS = test_nvram test_hm_key test_pca9535 test_cobs test_compressor test_tx_latch
 
 # SSB transmit chain: the real TX DSP and ALC sources and the CMSIS-DSP kernels
 # they call. __GNUC_PYTHON__ is the CMSIS-DSP switch for a build without
@@ -65,6 +66,9 @@ test_pca9535: $(PCA9535_SRCS)
 test_cobs: $(COBS_SRCS)
 	$(CC) $(CFLAGS) -I../App $(INCLUDES) -o $@ $(COBS_SRCS)
 
+test_tx_latch: $(TX_LATCH_SRCS)
+	$(CC) $(CFLAGS) -I../App -o $@ $(TX_LATCH_SRCS)
+
 # stubs_comp: empty IRQ guards. -D__GNUC_PYTHON__ makes CMSIS's arm_math.h build on the host.
 test_compressor: $(COMP_SRCS)
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -D__GNUC_PYTHON__ -DBSP_LOG_MAX_LEVEL=0 -Istubs_comp -I../App -I../App/SDR \
@@ -83,6 +87,7 @@ run: $(BINS)
 	./test_pca9535
 	./test_cobs
 	./test_compressor
+	./test_tx_latch
 
 clean:
 	rm -f $(BINS) tx_chain_harness
