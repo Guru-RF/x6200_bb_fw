@@ -9,7 +9,6 @@
 #include "app_event.h"
 #include "bsp_irq.h"
 #include "bsp_log.h"
-#include "bsp_memory.h"
 #include "drv_codec.h"
 #include "sdr_cessb_filters.h"
 #include "sdr_config.h"
@@ -20,11 +19,11 @@
 #define SDR_CESSB_DELAY     ((SDR_CESSB_FILTER_NUM_TAPS - 1u) / 2u)
 #define SDR_CESSB_BLOCK_SIZE (DRV_CODEC_BLOCK_FRAMES / 4u)
 
-/* Correction threshold above the modulator unity amplitude; higher levels push
- * more of the envelope into the correction path. */
-#define SDR_CESSB_CLIP_DB   1.0f
+/* Overshoot-controller slope: higher values suppress the stage-1 peak more at
+ * the cost of in-band distortion. */
+#define SDR_CESSB_OVERSHOOT_K 2.0f
 
-#define SDR_CESSB_DEFAULT_LEVEL_DB 2.0f
+#define SDR_CESSB_DEFAULT_LEVEL_DB 0.0f
 #define SDR_CESSB_MIN_LEVEL_DB     0.0f
 #define SDR_CESSB_MAX_LEVEL_DB     6.0f
 
@@ -35,11 +34,16 @@ _Static_assert(DRV_CODEC_BLOCK_FRAMES % 4u == 0u,
                "12 kHz block must divide the codec block");
 
 typedef struct {
-    arm_fir_instance_f32 fir_i;
-    arm_fir_instance_f32 fir_q;
-    const float32_t     *coeffs_req;
-    float                state_i[SDR_CESSB_NUM_TAPS + SDR_CESSB_BLOCK_SIZE - 1u];
-    float                state_q[SDR_CESSB_NUM_TAPS + SDR_CESSB_BLOCK_SIZE - 1u];
+    arm_fir_instance_f32 fir1_i;
+    arm_fir_instance_f32 fir1_q;
+    arm_fir_instance_f32 fir2_i;
+    arm_fir_instance_f32 fir2_q;
+    const float32_t     *coeffs1_req;
+    const float32_t     *coeffs2_req;
+    float                state1_i[SDR_CESSB_NUM_TAPS + SDR_CESSB_BLOCK_SIZE - 1u];
+    float                state1_q[SDR_CESSB_NUM_TAPS + SDR_CESSB_BLOCK_SIZE - 1u];
+    float                state2_i[SDR_CESSB_NUM_TAPS + SDR_CESSB_BLOCK_SIZE - 1u];
+    float                state2_q[SDR_CESSB_NUM_TAPS + SDR_CESSB_BLOCK_SIZE - 1u];
     volatile bool        band_pending;
     volatile bool        bypass_req;
     bool                 bypass;
@@ -50,11 +54,17 @@ typedef struct {
     volatile bool        reset_pending; /* task sets, block boundary applies */
     SdrModulation        tx_mode;
     Sdr_Nco              nco;
-    float                dly_i[SDR_CESSB_DELAY];
-    float                dly_q[SDR_CESSB_DELAY];
-    uint32_t             dly_n;
+    float                dly1_i[SDR_CESSB_DELAY];
+    float                dly1_q[SDR_CESSB_DELAY];
+    float                dly2_i[SDR_CESSB_DELAY];
+    float                dly2_q[SDR_CESSB_DELAY];
+    uint32_t             dly1_n;
+    uint32_t             dly2_n;
+    float                s1_prev_i;
+    float                s1_prev_q;
+    float                env_prev2;
+    float                env_prev1;
     float                power_up;
-    float                clipping_th;
     bool                 on;
     bool                 params_pending;
     bool                 on_req;
@@ -63,8 +73,6 @@ typedef struct {
 
 /* Per-sample scratch for one processed block. */
 typedef struct {
-    float cos_buf[SDR_CESSB_BLOCK_SIZE];
-    float sin_buf[SDR_CESSB_BLOCK_SIZE];
     float corr_i[SDR_CESSB_BLOCK_SIZE];
     float corr_q[SDR_CESSB_BLOCK_SIZE];
     float fir_i[SDR_CESSB_BLOCK_SIZE];
@@ -73,8 +81,8 @@ typedef struct {
     float out_q[SDR_CESSB_BLOCK_SIZE];
 } SdrCessbBlock;
 
-static SdrCessb      s_cessb BSP_RAM_D1_BSS;
-static SdrCessbBlock s_block BSP_RAM_D1_BSS_32;
+static SdrCessb      s_cessb;
+static SdrCessbBlock s_block __attribute__((aligned(32)));
 
 static uint32_t cessb_row(uint32_t width_hz, bool *bypass)
 {
@@ -100,6 +108,12 @@ static uint32_t cessb_row(uint32_t width_hz, bool *bypass)
     return row;
 }
 
+static uint32_t cessb_next_row(uint32_t row)
+{
+    return (row + 1u < SDR_CESSB_FILTER_ROWS) ? row + 1u
+                                              : SDR_CESSB_FILTER_ROWS - 1u;
+}
+
 static bool cessb_band_shift(uint32_t low_hz, uint32_t high_hz, float *shift_hz)
 {
     if (high_hz <= low_hz || high_hz >= SDR_CESSB_RATE_HZ / 2u) {
@@ -112,15 +126,23 @@ static bool cessb_band_shift(uint32_t low_hz, uint32_t high_hz, float *shift_hz)
 static void cessb_reset(void)
 {
     SdrCessb *c = &s_cessb;
+    uint32_t  state_len = SDR_CESSB_NUM_TAPS + SDR_CESSB_BLOCK_SIZE - 1u;
 
-    c->dly_n = 0u;
+    c->dly1_n = 0u;
+    c->dly2_n = 0u;
     Sdr_Nco_Init(&c->nco);
-    arm_fill_f32(0.0f, c->dly_i, SDR_CESSB_DELAY);
-    arm_fill_f32(0.0f, c->dly_q, SDR_CESSB_DELAY);
-    arm_fill_f32(0.0f, c->state_i,
-                 SDR_CESSB_NUM_TAPS + SDR_CESSB_BLOCK_SIZE - 1u);
-    arm_fill_f32(0.0f, c->state_q,
-                 SDR_CESSB_NUM_TAPS + SDR_CESSB_BLOCK_SIZE - 1u);
+    arm_fill_f32(0.0f, c->state1_i, state_len);
+    arm_fill_f32(0.0f, c->state1_q, state_len);
+    arm_fill_f32(0.0f, c->state2_i, state_len);
+    arm_fill_f32(0.0f, c->state2_q, state_len);
+    arm_fill_f32(0.0f, c->dly1_i, SDR_CESSB_DELAY);
+    arm_fill_f32(0.0f, c->dly1_q, SDR_CESSB_DELAY);
+    arm_fill_f32(0.0f, c->dly2_i, SDR_CESSB_DELAY);
+    arm_fill_f32(0.0f, c->dly2_q, SDR_CESSB_DELAY);
+    c->s1_prev_i = 0.0f;
+    c->s1_prev_q = 0.0f;
+    c->env_prev2 = 0.0f;
+    c->env_prev1 = 0.0f;
 }
 
 /* Runs in the main loop; the latch is consumed at the next block boundary. */
@@ -139,6 +161,21 @@ static void on_tx_cfg(const SdrTxCfg *cfg, void *user)
     Bsp_Irq_RestoreLow(key);
 }
 
+/* Runs in the main loop; the latch is consumed at the next block boundary. */
+static void on_rx_tx(const AppEventRxTxEvent *evt, void *user)
+{
+    SdrCessb *c = &s_cessb;
+    uint32_t  key;
+
+    (void)user;
+    if (evt->mode == APP_RADIO_MODE_TX) {
+        return;
+    }
+    key = Bsp_Irq_SaveLow();
+    c->reset_pending = true;
+    Bsp_Irq_RestoreLow(key);
+}
+
 void Sdr_Cessb_Init(uint32_t low_hz, uint32_t high_hz)
 {
     SdrCessb *c = &s_cessb;
@@ -146,6 +183,7 @@ void Sdr_Cessb_Init(uint32_t low_hz, uint32_t high_hz)
     float d;
     uint32_t width_hz;
     uint32_t row;
+    uint32_t row2;
     bool bypass;
 
     c->band_pending   = false;
@@ -157,7 +195,6 @@ void Sdr_Cessb_Init(uint32_t low_hz, uint32_t high_hz)
     c->params_pending = false;
     c->level_req      = SDR_CESSB_DEFAULT_LEVEL_DB;
     c->power_up       = Sdr_Db2Lin(SDR_CESSB_DEFAULT_LEVEL_DB);
-    c->clipping_th    = Sdr_Db2Lin(SDR_CESSB_CLIP_DB);
     Sdr_Nco_Init(&c->nco);
 
     if (!cessb_band_shift(low_hz, high_hz, &shift_hz)) {
@@ -171,9 +208,11 @@ void Sdr_Cessb_Init(uint32_t low_hz, uint32_t high_hz)
 
     width_hz = high_hz - low_hz;
     row      = cessb_row(width_hz, &bypass);
-    c->coeffs_req = sdr_cessb_coeffs[row];
-    c->bypass     = bypass;
-    c->bypass_req = bypass;
+    row2     = cessb_next_row(row);
+    c->coeffs1_req = sdr_cessb_coeffs[row];
+    c->coeffs2_req = sdr_cessb_coeffs[row2];
+    c->bypass      = bypass;
+    c->bypass_req  = bypass;
 
     d = 2.0f * (float)M_PI * shift_hz / (float)SDR_CESSB_RATE_HZ;
     c->band_cos     = cosf(d);
@@ -181,21 +220,28 @@ void Sdr_Cessb_Init(uint32_t low_hz, uint32_t high_hz)
     c->band_cos_req = c->band_cos;
     c->band_sin_req = c->band_sin;
 
-    arm_fir_init_f32(&c->fir_i, SDR_CESSB_NUM_TAPS, c->coeffs_req,
-                     c->state_i, SDR_CESSB_BLOCK_SIZE);
-    arm_fir_init_f32(&c->fir_q, SDR_CESSB_NUM_TAPS, c->coeffs_req,
-                     c->state_q, SDR_CESSB_BLOCK_SIZE);
+    arm_fir_init_f32(&c->fir1_i, SDR_CESSB_NUM_TAPS, c->coeffs1_req,
+                     c->state1_i, SDR_CESSB_BLOCK_SIZE);
+    arm_fir_init_f32(&c->fir1_q, SDR_CESSB_NUM_TAPS, c->coeffs1_req,
+                     c->state1_q, SDR_CESSB_BLOCK_SIZE);
+    arm_fir_init_f32(&c->fir2_i, SDR_CESSB_NUM_TAPS, c->coeffs2_req,
+                     c->state2_i, SDR_CESSB_BLOCK_SIZE);
+    arm_fir_init_f32(&c->fir2_q, SDR_CESSB_NUM_TAPS, c->coeffs2_req,
+                     c->state2_q, SDR_CESSB_BLOCK_SIZE);
     cessb_reset();
 
     if (App_Event_SubscribeTxCfg(on_tx_cfg, 0)) {
         LOG_ERROR("subscribe tx cfg failed");
     }
+    if (App_Event_SubscribeRxTx(on_rx_tx, 0)) {
+        LOG_ERROR("subscribe rx tx failed");
+    }
 
-    LOG_INFO("init %u..%u Hz, level %.1f dB, row %u/%u, %u taps%s",
+    LOG_INFO("init %u..%u Hz, level %.1f dB, rows %u/%u, K %.1f, %u taps%s",
              (unsigned)low_hz, (unsigned)high_hz,
              (double)SDR_CESSB_DEFAULT_LEVEL_DB, (unsigned)row,
-             (unsigned)SDR_CESSB_FILTER_ROWS, (unsigned)SDR_CESSB_NUM_TAPS,
-             bypass ? ", bypass" : "");
+             (unsigned)row2, (double)SDR_CESSB_OVERSHOOT_K,
+             (unsigned)SDR_CESSB_NUM_TAPS, bypass ? ", bypass" : "");
 }
 
 void Sdr_Cessb_SetParams(bool on, float level_db)
@@ -227,20 +273,23 @@ void Sdr_Cessb_SetBand(uint32_t low_hz, uint32_t high_hz)
     bool was_bypass;
     uint32_t key;
     uint32_t row;
+    uint32_t row2;
 
     if (!cessb_band_shift(low_hz, high_hz, &shift_hz)) {
         LOG_WARN("band %u..%u Hz ignored", (unsigned)low_hz, (unsigned)high_hz);
         return;
     }
 
-    row = cessb_row(high_hz - low_hz, &bypass);
-    d   = 2.0f * (float)M_PI * shift_hz / (float)SDR_CESSB_RATE_HZ;
+    row  = cessb_row(high_hz - low_hz, &bypass);
+    row2 = cessb_next_row(row);
+    d    = 2.0f * (float)M_PI * shift_hz / (float)SDR_CESSB_RATE_HZ;
     band_cos = cosf(d);
     band_sin = sinf(d);
 
     was_bypass = c->bypass_req;
     key = Bsp_Irq_SaveLow();
-    c->coeffs_req    = sdr_cessb_coeffs[row];
+    c->coeffs1_req   = sdr_cessb_coeffs[row];
+    c->coeffs2_req   = sdr_cessb_coeffs[row2];
     c->band_cos_req  = band_cos;
     c->band_sin_req  = band_sin;
     c->bypass_req    = bypass;
@@ -275,75 +324,132 @@ static void cessb_apply_pending(void)
     }
 
     if (c->band_pending) {
-        c->band_pending = false;
-        c->bypass       = c->bypass_req;
-        c->fir_i.pCoeffs = c->coeffs_req;
-        c->fir_q.pCoeffs = c->coeffs_req;
-        c->band_cos     = c->band_cos_req;
-        c->band_sin     = c->band_sin_req;
+        c->band_pending   = false;
+        c->bypass         = c->bypass_req;
+        c->fir1_i.pCoeffs = c->coeffs1_req;
+        c->fir1_q.pCoeffs = c->coeffs1_req;
+        c->fir2_i.pCoeffs = c->coeffs2_req;
+        c->fir2_q.pCoeffs = c->coeffs2_req;
+        c->band_cos       = c->band_cos_req;
+        c->band_sin       = c->band_sin_req;
         cessb_reset();
     }
 }
 
-static void cessb_process_block(float *i, float *q, uint32_t n)
+static void cessb_stage1_block(float *i, float *q, uint32_t n)
 {
     SdrCessb      *c = &s_cessb;
     SdrCessbBlock *b = &s_block;
 
     for (uint32_t k = 0; k < n; ++k) {
-        float re = c->nco.real;
-        float im = c->nco.imag;
-        float zi = i[k];
-        float zq = q[k];
-        float wi = (zi * re - zq * im) * c->power_up;
-        float wq = (zi * im + zq * re) * c->power_up;
+        float wi = i[k];
+        float wq = q[k];
         float mag;
         float scale;
 
-        b->cos_buf[k] = re;
-        b->sin_buf[k] = im;
-
-        /* Delay line carries the scaled signal the correction is added to. */
-        b->out_i[k] = c->dly_i[c->dly_n];
-        b->out_q[k] = c->dly_q[c->dly_n];
-        c->dly_i[c->dly_n] = wi;
-        c->dly_q[c->dly_n] = wq;
-        if (++c->dly_n >= SDR_CESSB_DELAY) {
-            c->dly_n = 0u;
+        b->out_i[k] = c->dly1_i[c->dly1_n];
+        b->out_q[k] = c->dly1_q[c->dly1_n];
+        c->dly1_i[c->dly1_n] = wi;
+        c->dly1_q[c->dly1_n] = wq;
+        if (++c->dly1_n >= SDR_CESSB_DELAY) {
+            c->dly1_n = 0u;
         }
 
         mag   = sqrtf(wi * wi + wq * wq);
-        scale = (mag > c->clipping_th) ? c->clipping_th / mag : 1.0f;
+        scale = (mag > 1.0f) ? 1.0f / mag : 1.0f;
         b->corr_i[k] = wi * scale - wi;
         b->corr_q[k] = wq * scale - wq;
-
-        Sdr_Nco_Step(&c->nco);
     }
 
-    arm_fir_f32(&c->fir_i, b->corr_i, b->fir_i, n);
-    arm_fir_f32(&c->fir_q, b->corr_q, b->fir_q, n);
+    arm_fir_f32(&c->fir1_i, b->corr_i, b->fir_i, n);
+    arm_fir_f32(&c->fir1_q, b->corr_q, b->fir_q, n);
 
     for (uint32_t k = 0; k < n; ++k) {
-        float oi = b->out_i[k] + b->fir_i[k];
-        float oq = b->out_q[k] + b->fir_q[k];
-        float re = b->cos_buf[k];
-        float im = b->sin_buf[k];
-
-        i[k] = oi * re + oq * im;
-        q[k] = oq * re - oi * im;
+        b->out_i[k] += b->fir_i[k];
+        b->out_q[k] += b->fir_q[k];
     }
+}
+
+static void cessb_stage2_block(float *i, float *q, uint32_t n)
+{
+    SdrCessb      *c = &s_cessb;
+    SdrCessbBlock *b = &s_block;
+
+    for (uint32_t k = 0; k < n; ++k) {
+        float s1_i = b->out_i[k];
+        float s1_q = b->out_q[k];
+        float env_cur = sqrtf(s1_i * s1_i + s1_q * s1_q);
+        float stretched = c->env_prev2 > c->env_prev1 ? c->env_prev2
+                                                       : c->env_prev1;
+        float zi = c->s1_prev_i;
+        float zq = c->s1_prev_q;
+        float inv_div = 1.0f;
+
+        if (env_cur > stretched) {
+            stretched = env_cur;
+        }
+        if (stretched > 1.0f) {
+            inv_div = 1.0f / (1.0f +
+                              SDR_CESSB_OVERSHOOT_K * (stretched - 1.0f));
+        }
+
+        b->corr_i[k] = zi * inv_div - zi;
+        b->corr_q[k] = zq * inv_div - zq;
+
+        b->out_i[k] = c->dly2_i[c->dly2_n];
+        b->out_q[k] = c->dly2_q[c->dly2_n];
+        c->dly2_i[c->dly2_n] = zi;
+        c->dly2_q[c->dly2_n] = zq;
+        if (++c->dly2_n >= SDR_CESSB_DELAY) {
+            c->dly2_n = 0u;
+        }
+
+        c->s1_prev_i = s1_i;
+        c->s1_prev_q = s1_q;
+        c->env_prev2 = c->env_prev1;
+        c->env_prev1 = env_cur;
+    }
+
+    arm_fir_f32(&c->fir2_i, b->corr_i, b->fir_i, n);
+    arm_fir_f32(&c->fir2_q, b->corr_q, b->fir_q, n);
+
+    for (uint32_t k = 0; k < n; ++k) {
+        i[k] = b->out_i[k] + b->fir_i[k];
+        q[k] = b->out_q[k] + b->fir_q[k];
+    }
+}
+
+static void cessb_process_block(float *i, float *q, uint32_t n)
+{
+    cessb_stage1_block(i, q, n);
+    cessb_stage2_block(i, q, n);
 }
 
 void Sdr_Cessb_Process(Sdr_IQ_Data *iq, bool lower)
 {
+    SdrCessb *c = &s_cessb;
+    Sdr_Nco   out_nco;
+
     cessb_apply_pending();
-    if (!s_cessb.on || s_cessb.bypass ||
+    if (!c->on || c->bypass ||
         iq == 0 || iq->i == 0 || iq->q == 0 || iq->size == 0u) {
         return;
     }
 
-    Sdr_Nco_SetStep(&s_cessb.nco, s_cessb.band_cos,
-                    lower ? s_cessb.band_sin : -s_cessb.band_sin);
+    Sdr_Nco_SetStep(&c->nco, c->band_cos,
+                    lower ? c->band_sin : -c->band_sin);
+    out_nco = c->nco;
+
+    for (uint32_t n = 0; n < iq->size; ++n) {
+        float re = c->nco.real;
+        float im = c->nco.imag;
+        float zi = iq->i[n];
+        float zq = iq->q[n];
+
+        iq->i[n] = (zi * re - zq * im) * c->power_up;
+        iq->q[n] = (zi * im + zq * re) * c->power_up;
+        Sdr_Nco_Step(&c->nco);
+    }
 
     for (uint32_t off = 0; off < iq->size; off += SDR_CESSB_BLOCK_SIZE) {
         uint32_t n = iq->size - off;
@@ -352,5 +458,16 @@ void Sdr_Cessb_Process(Sdr_IQ_Data *iq, bool lower)
             n = SDR_CESSB_BLOCK_SIZE;
         }
         cessb_process_block(iq->i + off, iq->q + off, n);
+    }
+
+    for (uint32_t n = 0; n < iq->size; ++n) {
+        float re = out_nco.real;
+        float im = out_nco.imag;
+        float oi = iq->i[n];
+        float oq = iq->q[n];
+
+        iq->i[n] = oi * re + oq * im;
+        iq->q[n] = oq * re - oi * im;
+        Sdr_Nco_Step(&out_nco);
     }
 }

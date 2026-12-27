@@ -12,15 +12,19 @@
 /*
  * Controlled-Envelope Single-Sideband (CESSB) for the SSB transmit path.
  *
- * The IQ band is shifted to DC, scaled, delayed, magnitude-clipped, and the
- * clipping error is low-pass filtered and added back to the delayed signal
- * before shifting back.  This raises the average PEP for the same peak
- * envelope.
+ * The IQ band is shifted to DC and driven by the level setting into a two-stage
+ * controlled-envelope processor.  Stage 1 magnitude-clips at 0 dBFS and adds
+ * the filtered clipping error back to the delayed signal through the first
+ * filter row.  Stage 2 runs a three-sample peak stretcher and overshoot
+ * controller on the stage-1 output, adds its filtered correction through the
+ * next filter row, and the result is shifted back.
  *
- * The correction filter comes from a generated table indexed by passband
- * width; the shift follows the passband center.  A width below the table
- * range disables the correction, a width above it uses the narrowest row, and
- * the filter/shift state is reset when the TX mode or the passband changes.
+ * The correction filter rows come from a generated table indexed by passband
+ * width; the shift follows the passband center.  A width below the table range
+ * disables the correction, a width above it uses the narrowest row, and the
+ * filter, delay and oscillator state is reset when the TX mode or the passband
+ * changes, when enabled after being disabled, and at the end of transmission.
+ * The total processing delay is 129 samples and is not compensated.
  *
  * Only the SSB modulators feed this module; it runs at the 12 kHz modulator
  * rate inside the TX audio/ISR path.  Sdr_Cessb_Process is called from that
