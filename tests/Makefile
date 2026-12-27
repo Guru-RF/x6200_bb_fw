@@ -14,6 +14,8 @@ COBS_SRCS    = test_cobs.c ../App/app_cobs.c
 COMP_SRCS    = test_compressor.c ../App/SDR/sdr_compressor.c
 CMSIS        = ../Middlewares/Third_Party/ARM_CMSIS
 BINS = test_nvram test_hm_key test_pca9535 test_cobs test_compressor
+CODEC_SRCS   = test_codec.c ../Devices/drv_codec.c
+BINS += test_codec
 
 .PHONY: all run clean
 
@@ -31,6 +33,12 @@ test_pca9535: $(PCA9535_SRCS)
 test_cobs: $(COBS_SRCS)
 	$(CC) $(CFLAGS) -I../App $(INCLUDES) -o $@ $(COBS_SRCS)
 
+# stubs_codec: the HAL types and Core headers drv_codec.c names. It comes first
+# so its stm32h7xx_hal.h is the one the Platform headers pick up.
+test_codec: $(CODEC_SRCS) $(wildcard stubs_codec/*.h) ../Devices/drv_codec.h
+	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -DBSP_LOG_MAX_LEVEL=0 -DBSP_PROF_ENABLE=0 -Istubs_codec \
+	    $(INCLUDES) -o $@ $(CODEC_SRCS) -lm
+
 # stubs_comp: empty IRQ guards. -D__GNUC_PYTHON__ makes CMSIS's arm_math.h build on the host.
 test_compressor: $(COMP_SRCS)
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -D__GNUC_PYTHON__ -DBSP_LOG_MAX_LEVEL=0 -Istubs_comp -I../App -I../App/SDR \
@@ -41,6 +49,7 @@ run: $(BINS)
 	./test_hm_key
 	./test_pca9535
 	./test_cobs
+	./test_codec
 	./test_compressor
 
 clean:
