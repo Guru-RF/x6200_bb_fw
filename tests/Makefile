@@ -24,6 +24,8 @@ COMP_SRCS    = test_compressor.c ../App/SDR/sdr_compressor.c \
 BINS = test_nvram test_hm_key test_pca9535 test_cobs test_compressor test_limiter test_tx_latch
 STATE_SRCS   = test_radio_state.c ../App/app_radio_state.c
 BINS += test_radio_state
+CODEC_SRCS   = test_codec.c ../Devices/drv_codec.c
+BINS += test_codec
 LIMITER_SRCS = test_limiter.c ../App/SDR/sdr_limiter.c
 LIMITER_HARNESS_SRCS = limiter_harness.c ../App/SDR/sdr_limiter.c
 
@@ -78,6 +80,12 @@ test_radio_state: $(STATE_SRCS)
 	    -Istubs_comp -I../App -I../App/SDR $(INCLUDES) -I$(CMSIS)/Include -I$(CMSIS)/PrivateInclude \
 	    -o $@ $(STATE_SRCS) -lm
 
+# stubs_codec: the HAL types and Core headers drv_codec.c names. It comes first
+# so its stm32h7xx_hal.h is the one the Platform headers pick up.
+test_codec: $(CODEC_SRCS) $(wildcard stubs_codec/*.h) ../Devices/drv_codec.h
+	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -DBSP_LOG_MAX_LEVEL=0 -DBSP_PROF_ENABLE=0 -Istubs_codec \
+	    $(INCLUDES) -o $@ $(CODEC_SRCS) -lm
+
 # stubs_comp: empty IRQ guards. -D__GNUC_PYTHON__ makes CMSIS's arm_math.h build on the host.
 test_compressor: $(COMP_SRCS)
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -D__GNUC_PYTHON__ -DBSP_LOG_MAX_LEVEL=0 -Istubs_comp -I../App -I../App/SDR \
@@ -107,6 +115,7 @@ run: $(BINS)
 	./test_pca9535
 	./test_cobs
 	./test_radio_state
+	./test_codec
 	./test_compressor
 	./test_limiter
 	./test_tx_latch
