@@ -18,7 +18,8 @@ CODEC_SRCS   = test_codec.c ../Devices/drv_codec.c
 AGC_SRCS     = test_agc.c ../App/SDR/sdr_agc.c \
                $(CMSIS)/Source/SupportFunctions/arm_copy_f32.c \
                $(CMSIS)/Source/BasicMathFunctions/arm_scale_f32.c
-BINS += test_codec test_agc
+STATE_SRCS   = test_radio_state.c ../App/app_radio_state.c
+BINS += test_codec test_agc test_radio_state
 
 .PHONY: all run clean
 
@@ -49,6 +50,11 @@ test_agc: $(AGC_SRCS)
 	    -Istubs_comp -I../App -I../App/SDR $(INCLUDES) -I$(CMSIS)/Include -I$(CMSIS)/PrivateInclude \
 	    -o $@ $(AGC_SRCS) -lm
 
+test_radio_state: $(STATE_SRCS)
+	$(CC) $(CFLAGS) -Wno-ignored-qualifiers -D_DEFAULT_SOURCE -D__GNUC_PYTHON__ -DBSP_LOG_MAX_LEVEL=0 \
+	    -Istubs_comp -I../App -I../App/SDR $(INCLUDES) -I$(CMSIS)/Include -I$(CMSIS)/PrivateInclude \
+	    -o $@ $(STATE_SRCS) -lm
+
 # stubs_comp: empty IRQ guards. -D__GNUC_PYTHON__ makes CMSIS's arm_math.h build on the host.
 test_compressor: $(COMP_SRCS)
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -D__GNUC_PYTHON__ -DBSP_LOG_MAX_LEVEL=0 -Istubs_comp -I../App -I../App/SDR \
@@ -61,6 +67,7 @@ run: $(BINS)
 	./test_cobs
 	./test_codec
 	./test_agc
+	./test_radio_state
 	./test_compressor
 
 clean:
