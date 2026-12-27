@@ -20,6 +20,7 @@
 #include "sdr_nbfm.h"
 #include "sdr_cw.h"
 #include "sdr_compressor.h"
+#include "sdr_phase_rotator.h"
 #include "sdr_soft_clipper.h"
 
 #define LOG_TAG "app.sdr.tx"
@@ -138,6 +139,7 @@ static void reset_bpf(void) {
     arm_fill_f32(0.0f, s_hpf_state, SDR_TX_FILTER_LOW_NUM_STAGES * 4);
     arm_fill_f32(0.0f, s_lpf1_state, SDR_TX_FILTER_HIGH_NUM_STAGES * 4);
     arm_fill_f32(0.0f, s_lpf2_state, SDR_TX_FILTER_HIGH_NUM_STAGES * 4);
+    Sdr_PhaseRotator_Reset();
 }
 
 static void on_rx_tx(const AppEventRxTxEvent *evt, void *user) {
@@ -173,6 +175,7 @@ void Sdr_Tx_Init(void)
                                     s_lpf1_coeffs[s_filter_id], s_lpf1_state);
 
     Sdr_Cessb_Init(s_filter_low_hz, s_filter_high_hz);
+    Sdr_PhaseRotator_Init();
     Sdr_Compressor_Init();
 
     // Soft clip voice
@@ -294,6 +297,7 @@ void Sdr_Tx_Process(const float *audio48, uint32_t n, SdrModulation mode,
          * bypass the compressor and the voice clipper. */
         if (mic_input) {
             arm_biquad_cascade_df1_f32(&s_lpf1_inst, s_audio_bpf, s_audio_bpf, n);
+            Sdr_PhaseRotator_Process(s_audio_bpf, n);
             Sdr_Compressor_Process(s_audio_bpf, n);
             Sdr_AudioEq_Process(SDR_AUDIO_EQ_MIC, s_audio_bpf, n);
             /* Monitor the compressed and equalized audio before the voice
