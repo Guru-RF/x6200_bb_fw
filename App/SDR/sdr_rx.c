@@ -161,9 +161,9 @@ void Sdr_Rx_SetAudioTapPoint(SdrRxTapPoint point) {
     if (point == s_audio_tap_point) {
         return;
     }
-    key               = Bsp_Irq_SaveLow();
+    key               = Bsp_Irq_SaveAudio();
     s_audio_tap_point = point;
-    Bsp_Irq_RestoreLow(key);
+    Bsp_Irq_RestoreAudio(key);
 }
 
 static bool rate_hz_allowed(uint32_t rate_hz) {
@@ -249,7 +249,7 @@ static void rx_audio_process(float *samples, uint32_t size,
 }
 
 /* Apply a validated resample configuration. Callable from the I2S DMA ISR:
- * Sdr_Resample_SetRates() protects its own state with Bsp_Irq_SaveLow, and the
+ * Sdr_Resample_SetRates() protects its own state with Bsp_Irq_SaveAudio, and the
  * plan/rate snapshot is swapped under the same mask. No logs, no blocking.
  * The audio-filter reset is deliberately outside the mask: it only needs to be
  * ordered after the plan swap and must not delay the FPGA PE10 tick. */
@@ -266,7 +266,7 @@ static void apply_resample_config(SdrModulation mode, uint8_t fftdec) {
     src = source_rate_hz(fftdec);
     Sdr_Resample_SetRates(src, plan->rate_hz);
 
-    key = Bsp_Irq_SaveLow();
+    key = Bsp_Irq_SaveAudio();
     changed = !s_audio_plan_valid || s_audio_plan != plan ||
               s_audio_src_hz != src;
     if (changed) {
@@ -274,7 +274,7 @@ static void apply_resample_config(SdrModulation mode, uint8_t fftdec) {
         s_audio_src_hz    = src;
         s_audio_plan_valid = true;
     }
-    Bsp_Irq_RestoreLow(key);
+    Bsp_Irq_RestoreAudio(key);
 }
 
 bool Sdr_Rx_ClampFftdec(SdrModulation mode, uint8_t *fftdec) {
@@ -295,12 +295,12 @@ bool Sdr_Rx_ClampFftdec(SdrModulation mode, uint8_t *fftdec) {
  * apply). */
 static void rx_cfg_commit(const SdrRxCfg *cfg) {
     bool     mode_changed = cfg->rx_mode != s_mode;
-    uint32_t key = Bsp_Irq_SaveLow();
+    uint32_t key = Bsp_Irq_SaveAudio();
 
     bool     fftdec_changed = cfg->fftdec != s_rx_cfg.fftdec;
     s_rx_cfg           = *cfg;
     s_rx_cfg_published = true;
-    Bsp_Irq_RestoreLow(key);
+    Bsp_Irq_RestoreAudio(key);
 
     s_mode = cfg->rx_mode;
     if (mode_changed || fftdec_changed) {
@@ -322,17 +322,17 @@ void Sdr_Rx_SetConfig(const SdrRxCfg *cfg) {
         return;
     }
 
-    key = Bsp_Irq_SaveLow();
+    key = Bsp_Irq_SaveAudio();
     committed = s_rx_cfg;
-    Bsp_Irq_RestoreLow(key);
+    Bsp_Irq_RestoreAudio(key);
 
     if (cfg->fftdec != committed.fftdec) {
         /* The FPGA raw generation will change; stage the snapshot so the
          * demodulator and the subscribers move together at the commit. */
-        key = Bsp_Irq_SaveLow();
+        key = Bsp_Irq_SaveAudio();
         s_pending_cfg          = *cfg;
         s_pending_config_valid = true;
-        Bsp_Irq_RestoreLow(key);
+        Bsp_Irq_RestoreAudio(key);
         return;
     }
 
@@ -376,11 +376,11 @@ static bool radio_read_iq(Sdr_IQ_Data *out) {
          * SdrRxCfg subscribers are not moved ahead of it. */
         if (s_pending_config_valid) {
             SdrRxCfg cfg;
-            uint32_t key = Bsp_Irq_SaveLow();
+            uint32_t key = Bsp_Irq_SaveAudio();
 
             s_pending_config_valid = false;
             cfg                    = s_pending_cfg;
-            Bsp_Irq_RestoreLow(key);
+            Bsp_Irq_RestoreAudio(key);
 
             rx_cfg_commit(&cfg);
         }

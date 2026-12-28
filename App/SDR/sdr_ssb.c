@@ -86,13 +86,13 @@ static struct {
 
 static void update_lpf(void) {
     // Prevent switching from ISR
-    uint32_t key = Bsp_Irq_SaveLow();
+    uint32_t key = Bsp_Irq_SaveAudio();
     s_pending.lpf_switch = false;
     if (s_lpf_freq[s_lpf_id] == s_state.filter_high) {
-        Bsp_Irq_RestoreLow(key);
+        Bsp_Irq_RestoreAudio(key);
         return;
     }
-    Bsp_Irq_RestoreLow(key);
+    Bsp_Irq_RestoreAudio(key);
 
     uint32_t shadow_id = s_lpf_id ^ 1u;
 
@@ -117,20 +117,20 @@ static void update_lpf(void) {
                   resp.enbw_gain_db, resp.level_hz);
         s_lpf_freq[shadow_id] = s_state.filter_high;
     }
-    key = Bsp_Irq_SaveLow();
+    key = Bsp_Irq_SaveAudio();
     s_pending.lpf_switch = true;
-    Bsp_Irq_RestoreLow(key);
+    Bsp_Irq_RestoreAudio(key);
 }
 
 static void update_hpf(void) {
     // Prevent switching from ISR
-    uint32_t key = Bsp_Irq_SaveLow();
+    uint32_t key = Bsp_Irq_SaveAudio();
     s_pending.hpf_switch = false;
     if (s_hpf_freq[s_hpf_id] == s_state.filter_low) {
-        Bsp_Irq_RestoreLow(key);
+        Bsp_Irq_RestoreAudio(key);
         return;
     }
-    Bsp_Irq_RestoreLow(key);
+    Bsp_Irq_RestoreAudio(key);
 
     uint32_t shadow_id = s_hpf_id ^ 1u;
 
@@ -155,9 +155,9 @@ static void update_hpf(void) {
                   resp.level_hz);
         s_hpf_freq[shadow_id] = s_state.filter_low;
     }
-    key = Bsp_Irq_SaveLow();
+    key = Bsp_Irq_SaveAudio();
     s_pending.hpf_switch = true;
-    Bsp_Irq_RestoreLow(key);
+    Bsp_Irq_RestoreAudio(key);
 }
 
 
@@ -188,12 +188,12 @@ static void on_rx_cfg(const SdrRxCfg *cfg, void *user) {
     /* A mode change can keep the passband (e.g. LSB<->USB), so the coefficient
      * setters below may be a no-op; the filter state still has to be flushed. */
     if (mode_changed && new_ssb) {
-        uint32_t key = Bsp_Irq_SaveLow();
+        uint32_t key = Bsp_Irq_SaveAudio();
         s_pending.lpf_reset = true;
         s_pending.hpf_reset = true;
         s_pending.fir_reset = true;
         s_pending.metric_reset = true;
-        Bsp_Irq_RestoreLow(key);
+        Bsp_Irq_RestoreAudio(key);
     }
     if (new_ssb) {
         if (mode_changed || lpf_changed) {
@@ -209,18 +209,18 @@ static void on_rx_tx(const AppEventRxTxEvent *evt, void *user) {
     (void)user;
     if (s_state.radio_mode == APP_RADIO_MODE_RX) {
         // Leaving RX
-        uint32_t key = Bsp_Irq_SaveLow();
+        uint32_t key = Bsp_Irq_SaveAudio();
         s_pending.lpf_reset = true;
         s_pending.hpf_reset = true;
         s_pending.fir_reset = true;
         s_pending.metric_reset = true;
-        Bsp_Irq_RestoreLow(key);
+        Bsp_Irq_RestoreAudio(key);
     } else {
         // Leaving TX/OFF
-        uint32_t key = Bsp_Irq_SaveLow();
+        uint32_t key = Bsp_Irq_SaveAudio();
         s_pending.fir_reset = true;
         s_pending.metric_reset = true;
-        Bsp_Irq_RestoreLow(key);
+        Bsp_Irq_RestoreAudio(key);
     }
     s_state.radio_mode = evt->mode;
 }
@@ -402,11 +402,11 @@ float Sdr_SSB_GetSignalMetric(void)
 
 float Sdr_SSB_Get_Rx_Level_Db(void)
 {
-    uint32_t key = Bsp_Irq_SaveLow();
+    uint32_t key = Bsp_Irq_SaveAudio();
     float    peak = s_level_peak;
 
     s_level_peak = 0.0f;
-    Bsp_Irq_RestoreLow(key);
+    Bsp_Irq_RestoreAudio(key);
 
     /* peak == 0 means no demod block since the last read (TX): hold the last
      * value instead of publishing the empty-window floor. */
