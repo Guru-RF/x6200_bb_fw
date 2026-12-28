@@ -107,7 +107,7 @@ static uint32_t s_group;
 
 /* Configuration published to the audio ISR. Writes are protected by masking
  * interrupts with Bsp_Irq_SaveLow(); the processing side runs in the audio
- * callback (I2S DMA, priority 1) and only reads these fields. Bsp_Irq_SaveLow()
+ * callback (I2S DMA, priority 2) and only reads these fields. Bsp_Irq_SaveLow()
  * is enough: the FPGA PE10 tick runs at priority 0 and never touches AGC
  * state, so it must not be held off while a configuration is published. */
 static bool                  s_agc_enabled;
