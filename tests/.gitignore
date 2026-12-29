@@ -6,3 +6,4 @@ test_radio_state
 test_codec
 test_compressor
 tx_chain_harness
+test_cw_decoder
