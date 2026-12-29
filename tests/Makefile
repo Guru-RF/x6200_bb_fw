@@ -21,7 +21,9 @@ TX_LATCH_SRCS = test_tx_latch.c ../App/app_tx_latch.c
 COMP_SRCS    = test_compressor.c ../App/SDR/sdr_compressor.c \
                $(CMSIS)/Source/FilteringFunctions/arm_biquad_cascade_df1_f32.c \
                $(CMSIS)/Source/FilteringFunctions/arm_biquad_cascade_df1_init_f32.c
-BINS = test_nvram test_hm_key test_pca9535 test_cobs test_compressor test_tx_latch
+BINS = test_nvram test_hm_key test_pca9535 test_cobs test_compressor test_limiter test_tx_latch
+LIMITER_SRCS = test_limiter.c ../App/SDR/sdr_limiter.c
+LIMITER_HARNESS_SRCS = limiter_harness.c ../App/SDR/sdr_limiter.c
 
 # SSB transmit chain: the real TX DSP and ALC sources and the CMSIS-DSP kernels
 # they call. __GNUC_PYTHON__ is the CMSIS-DSP switch for a build without
@@ -50,7 +52,7 @@ TX_SRCS   = tx_chain_harness.c \
             $(CMSIS)/Source/StatisticsFunctions/arm_power_f32.c
 TX_DEPS   = $(TX_SRCS) ../App/SDR/sdr_tx.c $(wildcard ../App/SDR/*.h ../App/*.h)
 
-.PHONY: all run run-tx clean
+.PHONY: all run run-tx run-limiter clean
 
 all: $(BINS)
 
@@ -74,6 +76,14 @@ test_compressor: $(COMP_SRCS)
 	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -D__GNUC_PYTHON__ -DBSP_LOG_MAX_LEVEL=0 -Istubs_comp -I../App -I../App/SDR \
 	    $(INCLUDES) -I$(CMSIS)/Include -I$(CMSIS)/PrivateInclude -o $@ $(COMP_SRCS) -lm
 
+test_limiter: $(LIMITER_SRCS)
+	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -D__GNUC_PYTHON__ -DBSP_LOG_MAX_LEVEL=0 -Istubs_comp -I../App -I../App/SDR \
+	    $(INCLUDES) -I$(CMSIS)/Include -I$(CMSIS)/PrivateInclude -o $@ $(LIMITER_SRCS) -lm
+
+limiter_harness: $(LIMITER_HARNESS_SRCS) ../App/SDR/sdr_limiter.h
+	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -D__GNUC_PYTHON__ -DBSP_LOG_MAX_LEVEL=0 -Istubs_comp -I../App -I../App/SDR \
+	    $(INCLUDES) -I$(CMSIS)/Include -I$(CMSIS)/PrivateInclude -o $@ $(LIMITER_HARNESS_SRCS) -lm
+
 # -Wno-ignored-qualifiers: sdr_spectrum.h returns a const bool.
 tx_chain_harness: $(TX_DEPS)
 	$(CC) $(CFLAGS) -Wno-ignored-qualifiers $(TX_DEFS) $(TX_INCLUDES) -o $@ $(TX_SRCS) -lm
@@ -81,13 +91,17 @@ tx_chain_harness: $(TX_DEPS)
 run-tx: tx_chain_harness
 	$(PYTHON) test_tx_splatter.py ./tx_chain_harness
 
+run-limiter: limiter_harness
+	$(PYTHON) test_limiter_signal.py ./limiter_harness
+
 run: $(BINS)
 	./test_nvram
 	./test_hm_key
 	./test_pca9535
 	./test_cobs
 	./test_compressor
+	./test_limiter
 	./test_tx_latch
 
 clean:
-	rm -f $(BINS) tx_chain_harness
+	rm -f $(BINS) tx_chain_harness limiter_harness
