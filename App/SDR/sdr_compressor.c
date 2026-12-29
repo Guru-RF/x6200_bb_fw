@@ -19,21 +19,21 @@
 #define SDR_COMPRESSOR_CROSSOVER_HZ        900.0f
 #define SDR_COMPRESSOR_CROSSOVER_STAGES    2u
 
-#define SDR_COMPRESSOR_UNITY_DB            (-10.0f)
+#define SDR_COMPRESSOR_UNITY_DB            (-8.0f)
 #define SDR_COMPRESSOR_KNEE_WIDTH_DB       6.0f
 #define SDR_COMPRESSOR_RATIO_GATE          0.33f
 #define SDR_COMPRESSOR_INV_RATIO_GATE      (1.0f / SDR_COMPRESSOR_RATIO_GATE)
 #define SDR_COMPRESSOR_MAX_GATE_SUPPRESSION_DB 40.0f
 #define SDR_COMPRESSOR_THRESHOLD_MARGIN_DB 3.0f
 
-#define SDR_COMPRESSOR_TH_LOW_DEFAULT_DB   (-37.0f)
-#define SDR_COMPRESSOR_TH_HIGH_DEFAULT_DB  (-42.0f)
+#define SDR_COMPRESSOR_TH_LOW_DEFAULT_DB   (-46.0f)
+#define SDR_COMPRESSOR_TH_HIGH_DEFAULT_DB  (-51.0f)
 #define SDR_COMPRESSOR_RATIO_DEFAULT       4u
 
 #define SDR_COMPRESSOR_ATT_LOW_MS          15.0f
 #define SDR_COMPRESSOR_RELEASE_LOW_MS      200.0f
 #define SDR_COMPRESSOR_ATT_HIGH_MS         2.0f
-#define SDR_COMPRESSOR_RELEASE_HIGH_MS     30.0f
+#define SDR_COMPRESSOR_RELEASE_HIGH_MS     60.0f
 
 #define SDR_COMPRESSOR_TH_OFFSET_LOW_DB    18.0f
 #define SDR_COMPRESSOR_TH_OFFSET_HIGH_DB   12.0f
@@ -570,7 +570,7 @@ void Sdr_Compressor_Init(void)
               SDR_COMPRESSOR_TH_HIGH_DEFAULT_DB,
               SDR_COMPRESSOR_TH_OFFSET_HIGH_DB,
               SDR_COMPRESSOR_ATT_HIGH_MS, SDR_COMPRESSOR_RELEASE_HIGH_MS,
-              fall_step, track_step, -5.0f);
+              fall_step, track_step, -6.0f);
 
     c->enabled = true;
     reset();
