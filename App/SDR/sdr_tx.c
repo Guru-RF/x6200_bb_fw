@@ -21,7 +21,6 @@
 #include "sdr_cw.h"
 #include "sdr_compressor.h"
 #include "sdr_phase_rotator.h"
-#include "sdr_soft_clipper.h"
 
 #define LOG_TAG "app.sdr.tx"
 
@@ -77,8 +76,6 @@ static volatile uint32_t s_filter_id;
 static volatile bool     s_filter_busy;
 static uint32_t s_filter_low_hz  = SDR_TX_FILTER_LOW_DEFAULT_HZ;
 static uint32_t s_filter_high_hz = SDR_TX_FILTER_HIGH_DEFAULT_HZ;
-
-static SdrSoftClipperConfig s_clipper_voice_cfg;
 
 static float s_audio_bpf[DRV_CODEC_BLOCK_FRAMES] __attribute__((aligned(32)));
 static float s_audio_dsp[SDR_AUDIO_BLOCK_24K] __attribute__((aligned(32)));
@@ -176,9 +173,6 @@ void Sdr_Tx_Init(void)
     Sdr_Cessb_Init(s_filter_low_hz, s_filter_high_hz);
     Sdr_PhaseRotator_Init();
     Sdr_Compressor_Init();
-
-    // Soft clip voice
-    Sdr_SoftClipper_Setup(&s_clipper_voice_cfg, 1.26f, 1.41f, false);
 
     if (App_Event_SubscribeRxTx(on_rx_tx, NULL)) {
         LOG_ERROR("App_Event_SubscribeRxTx failed");
@@ -291,17 +285,14 @@ void Sdr_Tx_Process(const float *audio48, uint32_t n, SdrModulation mode,
     if (plan->needs_audio) {
         arm_biquad_cascade_df1_f32(&s_hpf_inst, audio48, s_audio_bpf, n);
         /* Voice processing only for the microphone input; host and USB audio
-         * bypass the compressor and the voice clipper. */
+         * bypass the compressor and the equalizer. */
         if (mic_input) {
             arm_biquad_cascade_df1_f32(&s_lpf1_inst, s_audio_bpf, s_audio_bpf, n);
             Sdr_PhaseRotator_Process(s_audio_bpf, n);
             Sdr_Compressor_Process(s_audio_bpf, n);
             Sdr_AudioEq_Process(SDR_AUDIO_EQ_MIC, s_audio_bpf, n);
-            /* Monitor the compressed and equalized audio before the voice
-             * clipper */
+            /* Monitor the compressed and equalized audio */
             arm_copy_f32(s_audio_bpf, monitor, n);
-            Sdr_SoftClipper_Process(&s_clipper_voice_cfg, s_audio_bpf,
-                                    s_audio_bpf, n);
         }
         arm_biquad_cascade_df1_f32(&s_lpf2_inst, s_audio_bpf, s_audio_bpf, n);
         if (!mic_input) {
@@ -355,13 +346,9 @@ void Sdr_Tx_Process(const float *audio48, uint32_t n, SdrModulation mode,
         break;
     case SDR_MOD_AM:
     case SDR_MOD_SAM:
-        /* Amplitude after compressor and voice clipper can be up to +3 dB above 0 */
-        arm_scale_f32(audio_dsp, 0.707f, audio_dsp, audio_n);
         Sdr_AM_Mod(audio_dsp, &iq);
         break;
-        case SDR_MOD_NFM:
-        /* Amplitude after compressor and voice clipper can be up to +3 dB above 0 */
-        arm_scale_f32(audio_dsp, 0.707f, audio_dsp, audio_n);
+    case SDR_MOD_NFM:
         Sdr_NBFM_Mod(audio_dsp, &iq);
         break;
     default:

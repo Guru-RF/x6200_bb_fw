@@ -45,6 +45,7 @@ typedef struct {
     uint32_t release_left;
     uint32_t hold_left;
     float    peak_abs;
+    bool     fresh;
     SdrModulation tx_mode;
     AppRadioMode  radio_mode;
 } SdrLimiter;
@@ -65,6 +66,7 @@ static void limiter_reset_state(SdrLimiter *l)
     l->release_left   = 0u;
     l->hold_left      = 0u;
     l->peak_abs       = 0.0f;
+    l->fresh          = false;
 }
 
 static void limiter_update_gain(SdrLimiter *l, float target)
@@ -166,6 +168,8 @@ void Sdr_Limiter_Process(float *audio, uint32_t size)
         return;
     }
 
+    l->fresh = true;
+
     for (uint32_t n = 0u; n < size; n++) {
         float x     = audio[n];
         float ax    = fabsf(x);
@@ -206,18 +210,30 @@ void Sdr_Limiter_Process(float *audio, uint32_t size)
     }
 }
 
-float Sdr_Limiter_GetPeakHoldDb(void)
+bool Sdr_Limiter_GetPeakHoldDb(float *db)
 {
-    uint32_t key = Bsp_Irq_SaveAudio();
-    float    peak = s_limiter.peak_abs;
+    if (db == 0) {
+        return false;
+    }
+
+    uint32_t key   = Bsp_Irq_SaveAudio();
+    bool     fresh = s_limiter.fresh;
+    float    peak  = s_limiter.peak_abs;
 
     s_limiter.peak_abs = 0.0f;
+    s_limiter.fresh    = false;
     Bsp_Irq_RestoreAudio(key);
 
-    if (!(peak > 0.0f)) {
-        return SDR_LIMITER_PEAK_FLOOR_DB;
+    if (!fresh) {
+        return false;
     }
-    float db = Sdr_Lin2Db(peak);
+    if (!(peak > 0.0f)) {
+        *db = SDR_LIMITER_PEAK_FLOOR_DB;
+        return true;
+    }
+    float level = Sdr_Lin2Db(peak);
 
-    return (db > SDR_LIMITER_PEAK_FLOOR_DB) ? db : SDR_LIMITER_PEAK_FLOOR_DB;
+    *db = (level > SDR_LIMITER_PEAK_FLOOR_DB) ? level
+                                              : SDR_LIMITER_PEAK_FLOOR_DB;
+    return true;
 }

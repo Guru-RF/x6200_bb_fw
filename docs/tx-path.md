@@ -15,7 +15,7 @@ flowchart LR
     HOST["Host line-in<br/>audio codec"] --> SELECT
     SELECT --> VOICE{"Microphone input?"}
     VOICE -->|yes| ROT["Phase rotator"]
-    ROT --> COMP["Compressor → five-band equalizer<br/>+ voice clipper"]
+    ROT --> COMP["Compressor → five-band equalizer"]
     VOICE -->|no| AF["TX audio filter<br/>+ resampling"]
     COMP --> AF
     AF --> MOD["Modulator<br/>per mode"]
@@ -84,8 +84,8 @@ includes the microphone equalizer.
 ## Microphone equalizer
 
 The microphone transmit path has a five-band peaking equalizer. It runs after
-the two-band compressor/expander and before the voice soft clipper, so the tone
-is shaped after level control and the clipper limits the resulting peaks. Host
+the two-band compressor/expander, so the tone is shaped after level control.
+Host
 line-in, USB line-in, digital modes and CW/CWR are left untouched. On the
 receive side the same profile shapes the microphone for voice recording and the
 host `MIC` tap. The profile is off or flat by default; the host supplies the
@@ -94,8 +94,8 @@ per-band gains and the enable flag.
 ## Microphone phase rotation and compression
 
 The microphone input first passes through a fixed all-pass phase rotator, then
-a two-band voice compressor/expander, the five-band microphone equalizer and a
-voice soft clipper before modulation. The rotator shifts the phase across the
+a two-band voice compressor/expander and the five-band microphone equalizer
+before modulation. The rotator shifts the phase across the
 voice band so the waveform peaks become more symmetric around DC before
 compression. The compressor splits the signal at a fixed crossover, raises the
 average loudness of voice for a given peak level, and expands quiet passages so
@@ -103,8 +103,9 @@ background noise is gated. Each band has its own level detector, gain smoothing
 and threshold, and the expander threshold follows the measured background noise
 floor so the gate adapts to the room without a manual adjustment. The host can
 enable or disable the compressor and select the compression ratio. Host and USB
-line-in audio bypass the rotator, the compressor, the equalizer and the voice
-clipper. The AM/SAM path still applies its own asymmetric modulator clipper.
+line-in audio bypass the rotator, the compressor and the equalizer. The AM/SAM
+and NFM paths pass the modulator audio through a peak limiter at the modulator
+full-scale level, which marks 100% AM modulation and the nominal NFM deviation.
 
 ## Controlled-envelope SSB (CESSB)
 

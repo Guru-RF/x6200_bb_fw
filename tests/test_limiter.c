@@ -96,10 +96,10 @@ static void test_peak_limit(void)
     CHECK(fabsf(out[128] - 1.0f) < 1.0e-4f,
           "peak: delayed impulse %.5f, expected 1.0", (double)out[128]);
 
-    db = Sdr_Limiter_GetPeakHoldDb();
-    CHECK(fabsf(db - 6.0206f) < 0.01f, "peak hold: %.3f dB, expected 6.021", (double)db);
-    db = Sdr_Limiter_GetPeakHoldDb();
-    CHECK(db <= -119.0f, "peak hold: second read %.3f dB not cleared", (double)db);
+    CHECK(Sdr_Limiter_GetPeakHoldDb(&db) && fabsf(db - 6.0206f) < 0.01f,
+          "peak hold: %.3f dB, expected 6.021", (double)db);
+    CHECK(!Sdr_Limiter_GetPeakHoldDb(&db),
+          "peak hold: second read valid without a new block");
 }
 
 static void test_hold_and_release(void)
@@ -233,8 +233,7 @@ static void test_plus12_corners(void)
           "+12 impulse: output peak %.4f exceeds threshold", (double)max_out);
     CHECK(fabsf(out[128] - 1.0f) < 1.0e-4f,
           "+12 impulse: delayed peak %.5f, expected 1.0", (double)out[128]);
-    db = Sdr_Limiter_GetPeakHoldDb();
-    CHECK(fabsf(db - 12.0412f) < 0.01f,
+    CHECK(Sdr_Limiter_GetPeakHoldDb(&db) && fabsf(db - 12.0412f) < 0.01f,
           "+12 peak hold: %.3f dB, expected 12.041", (double)db);
 
     for (uint32_t k = 0u; k < 400u; k++) {
@@ -299,19 +298,36 @@ static void test_peak_hold_db(void)
     in[10] = 0.5f;
 
     Sdr_Limiter_Init();
+    CHECK(!Sdr_Limiter_GetPeakHoldDb(&db),
+          "peak hold: valid read before any block");
     process_block(in, out, 200u);
-    db = Sdr_Limiter_GetPeakHoldDb();
-    CHECK(fabsf(db + 6.0206f) < 0.01f, "peak hold: %.3f dB, expected -6.021", (double)db);
-    CHECK(Sdr_Limiter_GetPeakHoldDb() <= -119.0f,
-          "peak hold: empty read did not return the floor");
+    CHECK(Sdr_Limiter_GetPeakHoldDb(&db) && fabsf(db + 6.0206f) < 0.01f,
+          "peak hold: %.3f dB, expected -6.021", (double)db);
+    CHECK(!Sdr_Limiter_GetPeakHoldDb(&db),
+          "peak hold: second read valid without a new block");
 
     for (uint32_t k = 0u; k < 200u; k++) {
         in[k] = 0.0f;
     }
     in[0] = 0.1f;
     process_block(in, out, 200u);
-    db = Sdr_Limiter_GetPeakHoldDb();
-    CHECK(fabsf(db + 20.0f) < 0.02f, "peak hold: %.3f dB, expected -20", (double)db);
+    CHECK(Sdr_Limiter_GetPeakHoldDb(&db) && fabsf(db + 20.0f) < 0.02f,
+          "peak hold: %.3f dB, expected -20", (double)db);
+
+    /* Silence is a valid block and reports the floor. */
+    for (uint32_t k = 0u; k < 100u; k++) {
+        in[k] = 0.0f;
+    }
+    process_block(in, out, 100u);
+    db = 0.0f;
+    CHECK(Sdr_Limiter_GetPeakHoldDb(&db) && db <= -119.0f,
+          "peak hold: silence block %.3f dB not at the floor", (double)db);
+
+    /* Reset drops freshness as well as the held peak. */
+    process_block(in, out, 100u);
+    Sdr_Limiter_Reset();
+    CHECK(!Sdr_Limiter_GetPeakHoldDb(&db),
+          "peak hold: reset did not clear freshness");
 }
 
 int main(void)

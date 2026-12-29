@@ -19,9 +19,11 @@
 #include "bsp_prof.h"
 #include "bsp_time.h"
 #include "drv_hm_key.h"
+#include "sdr_limiter.h"
 #include "sdr_rx.h"
 #include "sdr_squelch.h"
 #include "sdr_spectrum.h"
+#include "sdr_ssb.h"
 
 #define LOG_TAG "app.telemetry"
 
@@ -47,6 +49,7 @@ typedef struct {
     int8_t   bat_temp;
     uint32_t atu_params;
     uint16_t shutdown_count;
+    int8_t   tx_audio_level;
     uint32_t hkey;
 } TelemetryScalars;
 
@@ -107,6 +110,39 @@ static void clamp_sample_byte(const float *db, uint8_t *out, size_t bins) {
         }
         out[i] = (uint8_t)v;
     }
+}
+
+static int8_t tx_audio_level_byte(void) {
+    float db = 0.0f;
+    bool  valid;
+
+    if (!s_tx) {
+        return -128;
+    }
+    switch (App_RadioState_GetTxMode()) {
+    case SDR_MOD_AM:
+    case SDR_MOD_SAM:
+    case SDR_MOD_NFM:
+        valid = Sdr_Limiter_GetPeakHoldDb(&db);
+        break;
+    case SDR_MOD_LSB:
+    case SDR_MOD_USB:
+    case SDR_MOD_LSB_D:
+    case SDR_MOD_USB_D:
+        valid = Sdr_SSB_Get_Tx_Level_Db(&db);
+        break;
+    default:
+        return -128;
+    }
+    if (!valid) {
+        return -128;
+    }
+    if (db < -6.0f) {
+        db = -6.0f;
+    } else if (db > 18.0f) {
+        db = 18.0f;
+    }
+    return (int8_t)lroundf(db * 5.0f);
 }
 
 static void fill_scalars(TelemetryScalars *out) {
@@ -185,6 +221,7 @@ static void fill_scalars(TelemetryScalars *out) {
     out->batcap = (int8_t)(snap.gauge.soc_d_pct / 10u);
     out->bat_temp = (int8_t)(snap.gauge.temp_mc / 1000);
     out->shutdown_count = App_Power_GetCountdownS();
+    out->tx_audio_level = tx_audio_level_byte();
     out->hkey = Drv_HmKey_GetCode();
 }
 
@@ -208,6 +245,7 @@ static void fill_flow(void) {
     s_flow.bat_temp = sc.bat_temp;
     s_flow.atu_params = sc.atu_params;
     s_flow.shutdown_count = sc.shutdown_count;
+    s_flow.tx_audio_level = sc.tx_audio_level;
     s_flow.hkey = sc.hkey;
 }
 
@@ -244,6 +282,7 @@ static void fill_flow_v1(void) {
         noise = 127.0f;
     }
     s_flow_v1.noise_dbm = (int8_t)noise;
+    s_flow_v1.tx_audio_level = sc.tx_audio_level;
     s_flow_v1.hkey = sc.hkey;
 }
 
