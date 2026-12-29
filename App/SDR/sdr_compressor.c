@@ -43,6 +43,13 @@
 #define SDR_COMPRESSOR_NOISE_CREST_DB      13.0f
 #define SDR_COMPRESSOR_NOISE_FALL_DB_S     10.0f
 #define SDR_COMPRESSOR_NOISE_TRACK_DB_S    0.5f
+/* The rise limit keeps a steady low-crest signal from driving the expander to
+ * gate it; the fall limit caps the makeup gain an over-quiet floor can add. */
+#define SDR_COMPRESSOR_TH_RISE_MAX_DB      6.0f
+#define SDR_COMPRESSOR_TH_FALL_MAX_DB      12.0f
+/* Below this a band carries only int16 LSB or dither on TXIN; analog microphone
+ * noise stays above it. */
+#define SDR_COMPRESSOR_SILENCE_DB          (-90.0f)
 
 typedef struct {
     float sample;
@@ -269,6 +276,15 @@ static void band_update_noise(SdrCompressorBand *b, float rms_smooth,
 {
     float target = rms_smooth + b->th_offset;
     float step;
+
+    /* Digital silence says nothing about the room. Go back to the default
+     * rather than hold: speech pushes the threshold up, and when its pauses
+     * are silent nothing else brings it down again. */
+    if (rms_smooth < SDR_COMPRESSOR_SILENCE_DB) {
+        target = b->th_default;
+    }
+    target = MIN(MAX(target, b->th_default - SDR_COMPRESSOR_TH_FALL_MAX_DB),
+                 b->th_default + SDR_COMPRESSOR_TH_RISE_MAX_DB);
 
     if (is_noise && target < b->threshold_db) {
         step = MAX(-b->fall_step, target - b->threshold_db);
