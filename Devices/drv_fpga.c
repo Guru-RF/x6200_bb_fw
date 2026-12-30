@@ -249,9 +249,10 @@ static struct {
  * .bss lands in DTCMRAM per the linker script, so these stay in DTCM. The
  * deinterleave happens in the PE10 ISR, so the consumer reads contiguous I and
  * Q without an extra pass. wr_total is monotonic; wr is its ring index for
- * cheap wrapping. valid_from is the monotonic first sample of the current
- * valid epoch: everything below it is the transition after the last branch or
- * rate commit. Generation-only invalidation, no large memset under IRQ lock:
+ * cheap wrapping. valid_from is the monotonic first valid sample of the current
+ * epoch that the ring still holds: below it is the transition after the last
+ * branch or rate commit, or samples that have been overwritten.
+ * Generation-only invalidation, no large memset under IRQ lock:
  * the new epoch starts after the matching control frame has actually been
  * sent. */
 static struct {
@@ -643,8 +644,19 @@ static void fpga_service_rx(void) {
         fpga_store_raw(&wr, i, q);
     }
     s_raw.wr = wr;
-    s_raw.wr_total += count;
+    uint32_t total = s_raw.wr_total + count;
+    s_raw.wr_total = total;
     s_count.samples += count;
+
+    /* Once settled, keep valid_from within the ring; older samples are
+     * overwritten anyway. Left at the start of the epoch, it would fall 2^31
+     * samples behind on a radio that only receives (3 h 6 min at 192 kHz), and
+     * the consumers' settle test, a signed difference, would then stop the
+     * receive stream for the next 2^31 samples. */
+    if ((int32_t)(total - s_raw.valid_from) >
+        (int32_t)DRV_FPGA_RAW_WINDOW_SAMPLES) {
+        s_raw.valid_from = total - DRV_FPGA_RAW_WINDOW_SAMPLES;
+    }
 }
 
 static void fpga_service_tx(void) {
