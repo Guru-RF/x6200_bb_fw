@@ -43,7 +43,7 @@ stream travel on a separate USART2 data link; see
 | `0x0100..0x02FA` | 507 B | calibration block |
 | `0x2000` | 1 B | ready flag, reads `1` |
 | `0x3000..0x303F` | 64 B | CW decoder text, NUL-terminated rolling string |
-| `0x3040..0x3043` | 4 B | CW decoder speed in WPM, `uint32_t`, little-endian |
+| `0x3040..0x3043` | 4 B | CW decoder speed in WPM, IEEE-754 float32, little-endian |
 | other | 1 B | one zero byte |
 
 The identity block (`0x0000..0x0080`) holds zero-terminated strings, each up to
