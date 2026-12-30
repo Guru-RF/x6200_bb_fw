@@ -18,6 +18,7 @@
 #include "bsp_memory.h"
 #include "bsp_prof.h"
 #include "bsp_time.h"
+#include "drv_fpga.h"
 #include "drv_hm_key.h"
 #include "sdr_limiter.h"
 #include "sdr_rx.h"
@@ -30,6 +31,10 @@
 /* Report a skipped new-format packet at most this often (in spectrum frames);
  * the condition is persistent, so repeating the warning each frame is noise. */
 #define APP_TELEMETRY_V1_WARN_FRAMES 250u
+
+/* Signed 14-bit ADC codes left-justified in the 16-bit status word. */
+#define APP_TELEMETRY_ADC_FULL_SCALE_MAX 32764
+#define APP_TELEMETRY_ADC_FULL_SCALE_MIN (-32768)
 
 _Static_assert(TELEMETRY_FLOW_FFT_BINS <= SDR_SPECTRUM_FFT_SIZE_MAX,
                "OEM telemetry bins must fit the spectrum buffer");
@@ -54,6 +59,7 @@ typedef struct {
 } TelemetryScalars;
 
 static bool             s_tx;
+static bool             s_adc_overload_latched;
 static uint8_t          s_profile;
 static uint32_t         s_v1_skip_frames;
 static uint32_t         s_v1_busy_frames;
@@ -148,11 +154,22 @@ static int8_t tx_audio_level_byte(void) {
 static void fill_scalars(TelemetryScalars *out) {
     AppProtectSnapshot   snap;
     AppTxMonitorSnapshot tx;
+    DrvFpgaStatus        fpga;
     uint32_t             flags = 0u;
     float                dbm;
 
     App_Protect_GetSnapshot(&snap);
     App_TxMonitor_GetSnapshot(&tx);
+    Drv_Fpga_GetStatus(&fpga);
+    if (fpga.adc_max >= APP_TELEMETRY_ADC_FULL_SCALE_MAX ||
+        fpga.adc_min <= APP_TELEMETRY_ADC_FULL_SCALE_MIN) {
+        s_adc_overload_latched = true;
+    }
+    /* Hold an overload until a packet reports it once. */
+    if (s_adc_overload_latched) {
+        flags |= TELEMETRY_FLOW_FLAG_ADC_OVERLOAD;
+        s_adc_overload_latched = false;
+    }
 
     if (s_tx) {
         flags |= TELEMETRY_FLOW_FLAG_TX;
