@@ -97,6 +97,23 @@ selectable: raw, before these voice-oriented blocks, or processed, after them
 (for recording the received audio). WFM, which runs at 48 kHz outside the common
 chain, is not tapped.
 
+## CW decoder
+
+In CW/CWR reception a separate decoder runs on the received complex I/Q near DC,
+tapped before the CW demodulator. It does not touch the audio chain, S-meter,
+squelch or noise estimate. The decoder decimates the channel to a narrow
+baseband, limits its search and tracking to the selected RX filter passband,
+tracks the CW tone, classifies the element durations and decodes the Morse
+symbols. Its output is a rolling text string and the keying speed in WPM measured
+from the received signal, independent of the keyer speed setting.
+
+The only setting is the detection threshold. The host enables the decoder, sets
+the threshold and reads the text and speed from the base register map; see
+[host-protocol.md](host-protocol.md) for the command word and read windows.
+Retune, filter, decimation and zoom changes and a TX/RX transition restart
+tracking while keeping the text and learned speed; leaving CW/CWR or disabling
+the decoder clears both.
+
 ## Signal strength
 
 The signal-strength value reported to the host depends on the mode group:

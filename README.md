@@ -60,7 +60,8 @@ alternative ones.
 - **RX**: LSB, USB (including digital voice modes), CW/CWR, AM/SAM, NFM (with
   selectable 15 / 10 / 7 kHz bandwidth profiles) and WFM demodulation, with
   channel filtering, noise blanker, spectral noise reduction (a CoFi-Lite
-  derivative, see Credits), notch, five-band equalizer, AGC and squelch, plus a
+  derivative, see Credits), notch, five-band equalizer, AGC and squelch, a CW
+  decoder (text and measured speed readback for the host), and a
   spectrum/waterfall stream for the host.
 - **TX**: SSB (with CESSB), CW, AM/SAM and NFM modulation, a two-band microphone
   audio compressor/expander, a five-band microphone equalizer, automatic level
@@ -95,7 +96,8 @@ over the control interface but are currently ignored by the firmware:
 Everything else the host can set — VFOs, mode, AGC speed, RF gain, TX power,
 volume, RX filter window, squelch, noise blanker, noise reduction, notch,
 equalizer, microphone compressor, keyer (straight, dual-paddle, iambic A/B and
-ultimatic), RIT/XIT, ATU, PA bias, split, voice recorder, SWR scan and charger
+ultimatic), CW decoder enable and threshold, RIT/XIT, ATU, PA bias, split,
+voice recorder, SWR scan and charger
 — is supported.
 
 ## Documentation

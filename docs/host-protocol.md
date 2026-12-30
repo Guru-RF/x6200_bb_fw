@@ -42,11 +42,19 @@ stream travel on a separate USART2 data link; see
 | `0x0000..0x0080` | 129 B | identity strings (see below) |
 | `0x0100..0x02FA` | 507 B | calibration block |
 | `0x2000` | 1 B | ready flag, reads `1` |
+| `0x3000..0x303F` | 64 B | CW decoder text, NUL-terminated rolling string |
+| `0x3040..0x3043` | 4 B | CW decoder speed in WPM, `uint32_t`, little-endian |
 | other | 1 B | one zero byte |
 
 The identity block (`0x0000..0x0080`) holds zero-terminated strings, each up to
 32 bytes: hardware version at `+0x01`, FPGA version at `+0x21`, firmware version
 at `+0x41`, firmware date at `+0x61`.
+
+The CW decoder windows are always readable. When the decoder is disabled or the
+radio leaves CW/CWR, the text is cleared and the speed reads `0`. Once the text
+buffer is full, the oldest character is dropped as each new one is appended. A
+retune or a change of filter, decimation or zoom restarts tracking while keeping
+the text and learned speed.
 
 ### Write
 
@@ -120,6 +128,20 @@ With both paddles squeezed, iambic A/B alternate the dit/dah sequence, while
 ultimatic repeats the last-pressed paddle without alternation. Index 34
 (`0x0088`) carries the QSK hold-off and the dah/dot duration ratio; the hold-off
 is clamped between the minimum safe value and the maximum protocol value.
+
+### CW decoder command word
+
+Index 32 (`0x0080`) configures the CW decoder:
+
+| Bits | Field |
+|---|---|
+| `0..7` | detection threshold in 0.5 dB steps (clamped to 0..25 dB) |
+| `8` | enable |
+| `9..31` | reserved |
+
+The decoder is enabled by default with threshold `0x23` (17.5 dB). The decoded
+text and measured speed are read from the base read windows at `0x3000` and
+`0x3040`; the decoder itself is described in [rx-path.md](rx-path.md).
 
 ### ATU network command word
 
