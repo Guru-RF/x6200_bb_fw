@@ -129,13 +129,15 @@ typedef struct {
  * ring index is (pos & (DRV_FPGA_RAW_WINDOW_SAMPLES - 1)). Samples below
  * valid_from are the transition after the last branch or rate commit and must
  * not be consumed. Positions may be ahead of write_pos: test "settling" with
- * (int32_t)(write_pos - valid_from) < 0. samples_per_tick and fftdec describe
- * the rate the epoch's samples were written with.
+ * (int32_t)(write_pos - valid_from) < 0. Once settled, the driver keeps
+ * valid_from at most one ring behind write_pos, so that test does not wrap
+ * however long the epoch lasts. samples_per_tick and fftdec describe the rate
+ * the epoch's samples were written with.
  */
 typedef struct {
     uint32_t generation;       /* epoch counter; changed means a new epoch */
     uint32_t write_pos;        /* monotonic position of the next write */
-    uint32_t valid_from;       /* monotonic first valid sample of this epoch */
+    uint32_t valid_from;       /* monotonic first valid sample in the ring */
     uint32_t samples_per_tick; /* M of this epoch */
     uint8_t  fftdec;           /* fftdec of this epoch */
 } DrvFpgaRawEpoch;
